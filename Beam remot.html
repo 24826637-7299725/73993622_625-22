@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<title>Avolite Mobile Simulator</title>
+
+<style>
+/* ======================== GLOBAL ======================== */
+body {
+  margin: 0;
+  background: #0b0f14;
+  font-family: Arial, sans-serif;
+  color: #d9faff;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ======================= SIMULATION ===================== */
+#stageBox {
+  height: 50vh;
+  background: #03070c;
+  position: relative;
+}
+
+#stage {
+  width: 100%;
+  height: 100%;
+}
+
+/* ======================= CONTROLS ======================= */
+#controls {
+  height: 50vh;
+  background: #0c1620;
+  border-top: 2px solid #12222f;
+  box-sizing: border-box;
+  overflow-y: scroll;
+  padding: 10px;
+}
+
+/* Titles */
+.label {
+  font-size: 14px;
+  margin-top: 6px;
+  opacity: 0.7;
+}
+
+/* Fader container */
+.faders {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  overflow-x: auto;
+}
+
+.fader {
+  width: 30px;
+  background: #09141f;
+  padding: 6px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 10px;
+}
+
+.fader input {
+  width: 100%;
+  transform: rotate(-90deg);
+  margin-top: 30px;
+}
+
+/* Sliders */
+.slider {
+  width: 100%;
+}
+
+/* Button grid */
+.buttons {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.btn {
+  padding: 10px;
+  border-radius: 8px;
+  background: #122634;
+  border: 1px solid #1f3b52;
+  font-size: 12px;
+  text-align: center;
+}
+
+.btn:active {
+  background: #1a3c52;
+}
+
+/* Presets */
+.presets {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.preset {
+  background: #123040;
+  padding: 6px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+/* Section separator */
+hr {
+  border: none;
+  height: 1px;
+  background: #1b2e3d;
+  margin: 10px 0;
+}
+</style>
+</head>
+
+<body>
+
+<div id="app">
+
+  <!-- ===================== SIMULATION ===================== -->
+  <div id="stageBox">
+    <canvas id="stage"></canvas>
+  </div>
+
+  <!-- ======================= CONTROLS ====================== -->
+  <div id="controls">
+
+    <div class="label">Playback Fader</div>
+    <div class="faders" id="playFaders"></div>
+
+    <div class="label">Master Dimmer</div>
+    <input type="range" min="0" max="100" value="80" id="master" class="slider">
+
+    <hr>
+
+    <div class="label">Encoder</div>
+    <div class="label">Pan</div>
+    <input type="range" min="-180" max="180" value="0" id="pan" class="slider">
+
+    <div class="label">Tilt</div>
+    <input type="range" min="-90" max="90" value="-20" id="tilt" class="slider">
+
+    <div class="label">Color Hue</div>
+    <input type="range" min="0" max="360" value="0" id="hue" class="slider">
+
+    <div class="label">Beam Angle</div>
+    <input type="range" min="6" max="40" value="14" id="beamAngle" class="slider">
+
+    <hr>
+
+    <div class="label">Buttons</div>
+    <div class="buttons">
+      <div class="btn" id="fixtureBtn">FIXTURE</div>
+      <div class="btn" id="locateBtn">LOCATE</div>
+      <div class="btn" id="clearBtn">CLEAR</div>
+      <div class="btn" id="recordBtn">RECORD</div>
+      <div class="btn" id="pageMinus">PAGE -</div>
+      <div class="btn" id="pagePlus">PAGE +</div>
+      <div class="btn" id="goBtn">GO</div>
+      <div class="btn" id="flashBtn">FLASH</div>
+    </div>
+
+    <hr>
+
+    <div class="label">Presets</div>
+    <div class="presets">
+      <div class="preset" data-preset="circle">Circle</div>
+      <div class="preset" data-preset="fan">Fan</div>
+      <div class="preset" data-preset="pargoy">Pargoy</div>
+    </div>
+
+    <hr>
+
+    <div class="btn" id="addHead">+ Add Lampu</div>
+
+  </div>
+</div>
+
+<!-- ======================== JAVASCRIPT ======================== -->
+<script>
+/* ===============================================
+   CANVAS SETUP
+================================================*/
+const canvas = document.getElementById("stage");
+const ctx = canvas.getContext("2d");
+let W, H;
+
+function resize() {
+  W = canvas.width = stageBox.clientWidth;
+  H = canvas.height = stageBox.clientHeight;
+}
+resize();
+window.addEventListener("resize", resize);
+
+/* ===============================================
+   FIXTURE STATE
+================================================*/
+let heads = [
+  {x: 100, y: 80, pan: 0, tilt: -20, hue: 0, angle: 12},
+  {x: 260, y: 80, pan: 0, tilt: -20, hue: 0, angle: 12}
+];
+
+let selected = 0;
+let time = 0;
+let activePreset = null;
+
+function addHead() {
+  heads.push({ x: 180, y: 80, pan: 0, tilt: -20, hue: 0, angle: 12 });
+}
+
+document.getElementById("addHead").onclick = addHead;
+
+/* ===============================================
+   DRAW BEAM
+================================================*/
+function drawBeam(h) {
+
+  let angX = h.pan * Math.PI / 180;
+  let angY = h.tilt * Math.PI / 180;
+
+  let len = 520;
+  let ex = h.x + Math.sin(angX) * Math.cos(angY) * len;
+  let ey = h.y - Math.sin(angY) * len;
+
+  let angle = h.angle * 2;
+  let color = h.hue;
+
+  ctx.globalCompositeOperation = "lighter";
+
+  // ==== SUPER-SMOOTH VOLUMETRIC BEAM ====
+  let steps = 120;
+  for (let i = 0; i < steps; i++) {
+
+    let t = i / steps;
+
+    // posisi sepanjang beam
+    let bx = h.x + (ex - h.x) * t;
+    let by = h.y + (ey - h.y) * t;
+
+    // radius beam melebar
+    let r = angle * (1 + t * 3.2);
+
+    // alpha menurun
+    let a = 1 - t * 0.95;
+
+    // gradient halus
+    let g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+    g.addColorStop(0, `hsla(${color},100%,60%,${0.9 * a})`);
+    g.addColorStop(0.55, `hsla(${color},100%,55%,${0.16 * a})`);
+    g.addColorStop(1, `rgba(0,0,0,0)`);
+
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // ==== BASE GLOW HALUS ====
+  let base = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, angle * 3.4);
+  base.addColorStop(0, `hsla(${color},100%,70%,0.35)`);
+  base.addColorStop(1, `rgba(0,0,0,0)`);
+
+  ctx.fillStyle = base;
+  ctx.beginPath();
+  ctx.arc(h.x, h.y, angle * 3.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalCompositeOperation = "source-over";
+
+  // HEAD MARKER
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/* ===============================================
+ PRESET EFFECTS
+================================================*/
+function applyPreset(type, i, t, h) {
+  switch (type) {
+    case "circle":
+      h.pan = Math.sin(t + i) * 60;
+      h.tilt = -20 + Math.cos(t + i) * 20;
+      break;
+
+    case "fan":
+      h.pan = (i - heads.length / 2) * 20;
+      h.tilt = -20 + Math.sin(t * 1.5) * 10;
+      break;
+
+    case "pargoy":
+      h.pan = Math.sin(t * 3 + i) * 50;
+      h.tilt = -20 + Math.cos(t * 2) * 20;
+      break;
+  }
+}
+
+/* ===============================================
+   MAIN LOOP
+================================================*/
+function loop() {
+  time += 0.02;
+
+  ctx.clearRect(0, 0, W, H);
+
+  heads.forEach((h, i) => {
+    if (activePreset) applyPreset(activePreset, i, time, h);
+    drawBeam(h);
+  });
+
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* ===============================================
+   UI BINDING
+================================================*/
+document.querySelectorAll(".preset").forEach(p => {
+  p.onclick = () => {
+    activePreset = p.dataset.preset;
+  };
+});
+
+/* ENC PART */
+document.getElementById("pan").oninput = e => {
+  heads[selected].pan = Number(e.target.value);
+};
+
+document.getElementById("tilt").oninput = e => {
+  heads[selected].tilt = Number(e.target.value);
+};
+
+document.getElementById("hue").oninput = e => {
+  heads[selected].hue = Number(e.target.value);
+};
+
+document.getElementById("beamAngle").oninput = e => {
+  heads[selected].angle = Number(e.target.value);
+};
+
+/* Faders */
+const playFaders = document.getElementById("playFaders");
+for (let i = 0; i < 10; i++) {
+  let box = document.createElement("div");
+  box.className = "fader";
+  box.innerHTML = `
+    <input type="range" min="0" max="100" value="0">
+    P${i+1}
+  `;
+  playFaders.appendChild(box);
+}
+</script>
+
+</body>
+</html>
